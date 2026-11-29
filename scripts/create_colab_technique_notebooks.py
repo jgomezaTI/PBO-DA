@@ -37,10 +37,15 @@ import hashlib, json, os, shutil, subprocess, sys
 
 DRIVE_ROOT = Path('/content/drive/MyDrive/PBO Tesis')
 REPO = Path('/content/backbone-pbo')
-SOURCE_DIR = DRIVE_ROOT / 'runs/colab-source'
+SOURCE_DIR = DRIVE_ROOT
 if not (SOURCE_DIR / 'pyproject.toml').is_file():
     raise FileNotFoundError(f'Código fuente en bruto no encontrado: {SOURCE_DIR}')
-shutil.copytree(SOURCE_DIR, REPO, dirs_exist_ok=True)
+# Drive contiene una copia del repositorio en su raíz. Copiamos únicamente el
+# código reproducible; los resultados, datasets y checkpoints permanecen en Drive.
+shutil.copytree(
+    SOURCE_DIR, REPO, dirs_exist_ok=True,
+    ignore=shutil.ignore_patterns('runs', 'data', 'results', 'thesis', 'reports', 'notebooks'),
+)
 
 # Our repository owns augmentation, orchestration, and audit logic. The current
 # adapter intentionally uses the pinned BackPaS GTR implementation as its trainer.
@@ -55,7 +60,7 @@ if not (BACKPAS / 'src/3_train.py').is_file():
 
 DATA = REPO / 'data/backpas'
 DATA.mkdir(parents=True, exist_ok=True)
-DRIVE_DATA = DRIVE_ROOT / 'datasets'
+DRIVE_DATA = DRIVE_ROOT / 'data/backpas'
 PROBLEM = input('Benchmark para este runtime (MVC/MIS/CA): ').strip().upper()
 if PROBLEM not in {'MVC', 'MIS', 'CA'}:
     raise ValueError('Elige MVC, MIS o CA')
@@ -258,3 +263,4 @@ def main() -> int:
 
 if __name__ == '__main__':
     raise SystemExit(main())
+
