@@ -44,7 +44,10 @@ if not (SOURCE_DIR / 'pyproject.toml').is_file():
 # código reproducible; los resultados, datasets y checkpoints permanecen en Drive.
 shutil.copytree(
     SOURCE_DIR, REPO, dirs_exist_ok=True,
-    ignore=shutil.ignore_patterns('runs', 'data', 'results', 'thesis', 'reports', 'notebooks'),
+    ignore=shutil.ignore_patterns(
+        'runs', 'data', 'results', 'thesis', 'reports', 'notebooks',
+        'external', '.git', 'output', '.biber-temp',
+    ),
 )
 
 # Our repository owns augmentation, orchestration, and audit logic. The current
@@ -58,8 +61,6 @@ if not (BACKPAS / 'src/3_train.py').is_file():
     subprocess.run(['git', 'clone', BACKPAS_URL, str(BACKPAS)], check=True)
     subprocess.run(['git', '-C', str(BACKPAS), 'checkout', '--detach', BACKPAS_COMMIT], check=True)
 
-DATA = REPO / 'data/backpas'
-DATA.mkdir(parents=True, exist_ok=True)
 DRIVE_DATA = DRIVE_ROOT / 'data/backpas'
 PROBLEM = input('Benchmark para este runtime (MVC/MIS/CA): ').strip().upper()
 if PROBLEM not in {'MVC', 'MIS', 'CA'}:
@@ -68,10 +69,12 @@ raw_source = DRIVE_DATA / PROBLEM
 if not (raw_source / 'instance').is_dir() or not (raw_source / 'backbone').is_dir():
     raise FileNotFoundError(
         f'Faltan carpetas de datos en bruto instance/ y backbone/: {raw_source}')
+DATA = REPO / 'data/backpas'
+DATA.parent.mkdir(parents=True, exist_ok=True)
+if DATA.exists() or DATA.is_symlink():
+    shutil.rmtree(DATA) if DATA.is_dir() and not DATA.is_symlink() else DATA.unlink()
+DATA.symlink_to(DRIVE_DATA, target_is_directory=True)
 dest = DATA / PROBLEM
-if dest.exists():
-    shutil.rmtree(dest)
-shutil.copytree(raw_source, dest)
 if not (dest / 'partitions.json').is_file():
     # Rebuild a missing split manifest from the imported instance names and
     # their completed labels. Preserve train/valid/test membership by prefix.
