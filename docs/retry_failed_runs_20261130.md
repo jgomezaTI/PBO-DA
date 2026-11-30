@@ -6,6 +6,12 @@ La corrida `CA/permutation/seed-0` se interrumpió por falta de memoria durante 
 
 El dataset histórico tiene 788 instancias originales de train, 788 permutadas, 100 de validation y 0 de test. La diferencia con 800 train fue aceptada por el profesor. El preflight del notebook compara las particiones de trabajo con el dataset y verifica que los archivos originales y validation sigan idénticos a CA.
 
+## Fallo del preflight y corrección
+
+El primer intento no inició entrenamiento. La carpeta de corrida contiene un manifiesto histórico con esquema `ml_partitions` y clave `valid`; el parser nuevo esperaba `partitions` y `validation`. Además, la lista `train` del manifiesto histórico está en un orden distinto al del dataset. La auditoría en Drive confirmó que, al normalizar el esquema, ambos tienen los mismos 1.576 nombres de train y los mismos 100 nombres de validation (y 0 test), sin duplicados. El checkpoint y el optimizador existen, y `training_log.csv` conserva train/valid hasta época 7.
+
+El notebook se corrigió para reconocer ambos esquemas y comparar pertenencia por conjuntos, manteniendo la detección de nombres duplicados. No se cambió ni reemplazó el dataset, el manifiesto histórico ni los checkpoints.
+
 ## Parámetros de reanudación
 
 - Repositorio runner: `PBO-DA`, commit `e975a387217ab330cff9483cf9cade7d715dbdb0`.
