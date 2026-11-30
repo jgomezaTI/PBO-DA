@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "repository": "PBO-DA",
+  "dataset_source": {
+    "drive_file_id": "11q15s_q3UF77xIX7NaOxOhIgTRi-qgA4",
+    "sha256": "38f3ef2ed07fd76a2bd1c3f4e683a6af07778c094dec2706c9ca854d77fe8667",
+    "audit_file_id": "1oAD4SaQXxErdQj5jMN-ksKVj3KH_Kw5X",
+    "audit_status": "PASS",
+    "instances": 900,
+    "partitions": {
+      "train": 800,
+      "validation": 100,
+      "test": 0
+    }
+  },
+  "defaults": {
+    "epochs": 200,
+    "threads": 2,
+    "batch_size": 8,
+    "batch_accumulation_size": 32,
+    "cuda": true
+  },
+  "jobs": [
+    {
+      "problem": "MIS",
+      "technique": "baseline-drive-original-900",
+      "seed": 0,
+      "dataset": "data/backpas/MIS-Full-800-100-2026-11-24",
+      "expected_partitions": {
+        "train": 800,
+        "validation": 100,
+        "test": 0
+      }
+    }
+  ]
+}
+
