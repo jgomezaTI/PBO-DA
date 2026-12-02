@@ -67,7 +67,9 @@ def main() -> int:
     if args.drive_root:
         # Write checkpoints directly to Drive so an interrupted Colab runtime
         # still leaves the latest epoch available for --resume.
-        work = args.drive_root / "runs" / job["problem"] / job["technique"] / f"seed-{job['seed']}"
+        # The caller supplies the exact artifact root. Final thesis runs must
+        # be placed under Drive/results rather than implicitly nested in runs.
+        work = args.drive_root / job["problem"] / job["technique"] / f"seed-{job['seed']}"
     completed_markers = (work / "metrics.json", work / "experiment-status.json")
     if not args.allow_completed and any(marker.exists() for marker in completed_markers):
         raise SystemExit(
@@ -154,3 +156,4 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
