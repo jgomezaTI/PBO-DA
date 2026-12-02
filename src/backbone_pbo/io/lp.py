@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable
 
-_TERM = re.compile(r"(?P<sign>[+-])(?P<coef>\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)\s+(?P<var>[A-Za-z_]\w*)")
+_TERM = re.compile(r"(?P<sign>[+-])\\s*(?P<coef>\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)\s+(?P<var>[A-Za-z_]\w*)")
 _REL = re.compile(r"^(?P<lhs>.*)\s(?P<op>>=|<=|=)\s(?P<rhs>[+-]?\d+(?:\.\d+)?)\s*$")
 
 
@@ -44,11 +44,11 @@ def invert_lp(content: str, variables: Iterable[str] | None = None) -> str:
             section = stripped
             output.append(raw)
             continue
-        if section in {"Minimize", "Maximize"} and stripped and not stripped.startswith("\\"):
+        if section in {"minimize", "maximize"} and stripped and not stripped.startswith("\\"):
             transformed, _ = _transform_expression(raw, names)
             output.append(transformed)
             continue
-        if section == "Subject To" and stripped and not stripped.startswith("\\"):
+        if section == "subject to" and stripped and not stripped.startswith("\\"):
             match = re.match(r"(?P<prefix>\s*[^:]+:\s*)(?P<body>.*)$", raw)
             if match:
                 relation = _REL.match(match.group("body"))
