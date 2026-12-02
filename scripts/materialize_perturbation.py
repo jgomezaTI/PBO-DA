@@ -87,7 +87,13 @@ def perturb_lp_text(content: str, kind: str, rng: random.Random) -> tuple[str, s
             raise ValueError("No objective terms found in LP")
         index, match = rng.choice(terms)
         old = float(match.group("coef")) * (1 if match.group("sign") == "+" else -1)
-        new = old + rng.choice((-1, 1))
+        # LP benchmarks such as MVC use fractional objective coefficients. A
+        # unit change is usually so large that every candidate changes its
+        # exact backbone and is rejected. Use a small deterministic objective
+        # perturbation instead; it still changes the objective while making
+        # label preservation auditable rather than producing zero samples.
+        delta = 1e-6 if rng.random() < 0.5 else -1e-6
+        new = old + delta
         if new == 0:
             raise ValueError("Objective perturbation removed a term")
         replacement = f"{'+' if new > 0 else '-'}{abs(new):.15g} {match.group('var')}"
@@ -549,7 +555,7 @@ def materialize(source: Path, output: Path, *, kind: str, seed: int,
                                "other OPB/LP/MPS edits"),
               "perturbation": ("MIS: add or remove exactly one edge constraint x_u+x_v<=1, "
                                "accepted only when the optimum and all optimum edge assignments "
-                               "are preserved; other problems: single RHS +/-1; objective coefficient +/-1")}
+                               "are preserved; other problems: single RHS +/-1; LP objective coefficient +/-1e-6")}
     (partial / "augmentation.json").write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
     partial.replace(output)
     return {"generated": len(generated), "rejected": rejected}
@@ -574,3 +580,4 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
