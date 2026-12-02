@@ -85,19 +85,16 @@ def perturb_lp_text(content: str, kind: str, rng: random.Random) -> tuple[str, s
                  for match in _LP_TERM.finditer(lines[i]) if match.group("var") not in selected]
         if not terms:
             raise ValueError("No objective terms found in LP")
-        index, match = rng.choice(terms)
-        old = float(match.group("coef")) * (1 if match.group("sign") == "+" else -1)
-        # LP benchmarks such as MVC use fractional objective coefficients. A
-        # unit change is usually so large that every candidate changes its
-        # exact backbone and is rejected. Use a small deterministic objective
-        # perturbation instead; it still changes the objective while making
-        # label preservation auditable rather than producing zero samples.
-        delta = 1e-6 if rng.random() < 0.5 else -1e-6
-        new = old + delta
-        if new == 0:
-            raise ValueError("Objective perturbation removed a term")
-        replacement = f"{'+' if new > 0 else '-'}{abs(new):.15g} {match.group('var')}"
-        lines[index] = lines[index][:match.start()] + replacement + lines[index][match.end():]
+        # Scaling every objective coefficient preserves the ordering of every
+        # feasible solution, unlike changing one coefficient. It therefore
+        # preserves the exact backbone while still producing a distinct
+        # objective for MVC's fractional LP instances.
+        scale = 1.000001 if rng.random() < 0.5 else 0.999999
+        for index, match in terms:
+            old = float(match.group("coef")) * (1 if match.group("sign") == "+" else -1)
+            new = old * scale
+            replacement = f"{'+' if new > 0 else '-'}{abs(new):.15g} {match.group('var')}"
+            lines[index] = lines[index][:match.start()] + replacement + lines[index][match.end():]
     return "\n".join(lines) + "\n", selected
 
 
