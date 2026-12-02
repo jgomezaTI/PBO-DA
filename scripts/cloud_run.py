@@ -100,6 +100,8 @@ def main() -> int:
                         "attempts_per_replica": job.get("attempts", 20)}
             if any(manifest.get(key) != value for key, value in expected.items()):
                 raise SystemExit(f"Existing generated dataset recipe does not match this job: {dataset}")
+            if int(manifest.get("generated", 0)) <= 0:
+                raise SystemExit(f"Existing generated dataset has no derived train instances: {dataset}")
             print(f"Reusing validated generated dataset: {dataset}", flush=True)
         else:
             source = (repo / job["source_dataset"]).resolve()
