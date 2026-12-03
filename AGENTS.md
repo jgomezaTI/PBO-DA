@@ -21,6 +21,23 @@ metodológico acordado con el autor de la tesis.
 - Drive es la fuente de verdad de datos, estados, logs, checkpoints y
   resultados. El agente debe auditar allí la corrida y no tratar la copia local
   como evidencia suficiente.
+- Para preparar o ejecutar cualquier trabajo, se debe partir de los artefactos
+  que existan en Drive. La estructura canónica auditada es la carpeta de la
+  tesis que contiene `MVC`, `MIS` y `CA`; dentro de cada benchmark, `baseline`
+  es la referencia de datos/resultados base y las técnicas son carpetas hermanas.
+  No asumir que existe una copia en `PBO-Tesis/datasets` ni reconstruir el
+  baseline desde la copia local si Drive no fue inspeccionado.
+- Los resultados de entrenamiento deben escribirse en la carpeta `results` del
+  benchmark correspondiente en Drive. `runs` puede usarse únicamente como
+  espacio temporal de ejecución/checkpoints durante una corrida y no es el
+  destino final reportable. Al terminar, se debe verificar que el resultado
+  completo (métricas, reporte, estado, logs, checkpoints, manifiestos y
+  particiones) esté bajo `results` antes de considerarlo disponible.
+- Para esta cuenta, la referencia auditada actualmente se encuentra en la
+  carpeta de resultados compartida de la tesis: `MVC/baseline/seed-0`, con
+  `partitions.json`, `partitions.pkl`, métricas, reporte, logs y checkpoints.
+  La carpeta `MVC/baseline/seed-0` es evidencia de resultado base, no una ruta
+  de datos comprimidos para inventar localmente.
 - Si el código local tiene cambios sin publicar o el commit consumido por
   Colab no está identificado, detener el lanzamiento experimental y explicarlo.
 - El autor autoriza al agente a ejecutar, cuando el flujo ya esté preflightado,
@@ -115,4 +132,22 @@ puede eliminar artefactos inválidos; no recrearlos sin solicitud explícita.
 - No incluir dónde se guardaron los archivos, si se almacenaron en Drive ni
   dependencias de un equipo personal. La persistencia y ubicación de artefactos
   pertenecen a la gestión del proyecto, no al argumento académico.
+
+## Experimento final de combinaciones (02-12-2026)
+
+- No se entrenarán las técnicas `permutation`.
+- El experimento final compara tres combinaciones, aplicadas por etapas sobre
+  cada benchmark `MVC`, `MIS` y `CA`:
+  1. `selective-polarity + constraint-perturbation`.
+  2. `objective-perturbation + synthetic-conditioned`.
+  3. `selective-polarity + constraint-perturbation + objective-perturbation + synthetic-conditioned`.
+- Cada combinación parte de la fuente oficial de Drive, transforma solamente
+  `train`, conserva `validation` sin aumentar y debe verificar 800/100 antes
+  de entrenar.
+- Los resultados combinados se guardan en
+  `PBO Tesis/results/<benchmark>/combined-<nombre>/seed-0`.
+- La combinación completa es el experimento final; las dos combinaciones
+  parciales sirven como controles interpretables y deben conservar manifiesto,
+  parámetros, semilla, commit, hardware, logs y checkpoints.
+
 
