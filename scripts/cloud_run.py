@@ -67,7 +67,9 @@ def main() -> int:
     if args.drive_root:
         # Write checkpoints directly to Drive so an interrupted Colab runtime
         # still leaves the latest epoch available for --resume.
-        work = args.drive_root / "runs" / job["problem"] / job["technique"] / f"seed-{job['seed']}"
+        # The caller supplies the exact artifact root. Final thesis runs must
+        # be placed under Drive/results rather than implicitly nested in runs.
+        work = args.drive_root / job["problem"] / job["technique"] / f"seed-{job['seed']}"
     completed_markers = (work / "metrics.json", work / "experiment-status.json")
     if not args.allow_completed and any(marker.exists() for marker in completed_markers):
         raise SystemExit(
@@ -87,7 +89,27 @@ def main() -> int:
         return 0
     work.mkdir(parents=True, exist_ok=True)
     write_status(status, job=args.job, state="generating" if job.get("augmentation_kind") else "preparing")
-    if job.get("augmentation_kind"):
+    if job.get("combination"):
+        if dataset.exists():
+            manifest_path = dataset / "combination.json"
+            if not manifest_path.is_file():
+                raise SystemExit(f"Combined dataset exists without a combination manifest: {dataset}")
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            if manifest.get("stages") != job["combination"] or int(manifest.get("generated", 0)) <= 0:
+                raise SystemExit(f"Existing combined dataset recipe does not match this job: {dataset}")
+            print(f"Reusing validated combined dataset: {dataset}", flush=True)
+        else:
+            source = (repo / job["source_dataset"]).resolve()
+            generator = [sys.executable, "scripts/materialize_combined.py", str(source), str(dataset),
+                         "--kinds", ",".join(job["combination"]), "--seed", str(job["seed"]),
+                         "--replicas", "1", "--attempts", "20"]
+            print("Generating combined dataset:", " ".join(generator), flush=True)
+            generated = subprocess.run(generator, cwd=repo, env={**os.environ, "PYTHONUNBUFFERED": "1"})
+            if generated.returncode != 0:
+                write_status(status, job=args.job, state="failed", stage="generation",
+                             return_code=generated.returncode)
+                return generated.returncode
+    elif job.get("augmentation_kind"):
         if dataset.exists():
             manifest_path = dataset / "augmentation.json"
             if not manifest_path.is_file():
@@ -98,6 +120,8 @@ def main() -> int:
                         "attempts_per_replica": job.get("attempts", 20)}
             if any(manifest.get(key) != value for key, value in expected.items()):
                 raise SystemExit(f"Existing generated dataset recipe does not match this job: {dataset}")
+            if int(manifest.get("generated", 0)) <= 0:
+                raise SystemExit(f"Existing generated dataset has no derived train instances: {dataset}")
             print(f"Reusing validated generated dataset: {dataset}", flush=True)
         else:
             source = (repo / job["source_dataset"]).resolve()
@@ -154,3 +178,4 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
