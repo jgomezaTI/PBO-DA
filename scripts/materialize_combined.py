@@ -4,9 +4,9 @@ import argparse, json, shutil, tempfile
 from pathlib import Path
 import sys
 
-# This runner is invoked both as `python -m scripts.materialize_combined` and
-# as `python scripts/materialize_combined.py` by the Colab cloud runner. In
-# the latter form Python puts `scripts/` (not the repository root) on
+# This runner is invoked both as ``python -m scripts.materialize_combined`` and
+# as ``python scripts/materialize_combined.py`` by the Colab cloud runner.  In
+# the latter form Python puts ``scripts/`` (not the repository root) on
 # sys.path, so the package-style imports below would otherwise fail.
 if __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -27,6 +27,7 @@ def main() -> int:
         for i,kind in enumerate(kinds):
             nxt=output if i==len(kinds)-1 else Path(td)/f'stage-{i}'
             if kind=='selective-polarity':
+                import sys
                 old=sys.argv; sys.argv=['materialize_polarity.py',str(current),str(nxt)]
                 try: polarity_main()
                 finally: sys.argv=old
@@ -34,11 +35,38 @@ def main() -> int:
                 from scripts.materialize_perturbation import materialize
                 materialize(current,nxt,kind=kind,seed=a.seed+i,replicas=a.replicas,attempts=a.attempts)
             current=nxt
-    partition_payload = json.loads((output / 'partitions.json').read_text(encoding='utf-8'))
-    # The official source dataset uses a top-level ``partitions`` key, while
-    # materialized datasets intentionally store the split lists directly.
-    output_partitions = partition_payload.get('partitions', partition_payload)
-    manifest={'kind':'combined','seed':a.seed,'stages':kinds,'source':str(source),'generated':len(output_partitions['train'])-800}
+    # Each stage materializer preserves its input train split and appends the
+    # derived instances.  A combined thesis dataset must contain exactly one
+    # final transformed instance per source train instance, not the originals
+    # plus every intermediate stage.  The complete-chain names are obtained by
+    # prepending the stage prefix at each step (the last stage is outermost).
+    source_partitions = json.loads((source / 'partitions.json').read_text(encoding='utf-8'))
+    source_partitions = source_partitions.get('partitions', source_partitions)
+    source_train = list(source_partitions.get('train', []))
+    prefixes = {'selective-polarity': 'polarity_',
+                'constraint': 'aug0_', 'objective': 'aug0_', 'synthetic': 'aug0_'}
+    full_prefix = ''.join(prefixes[kind] for kind in reversed(kinds))
+    output_payload = json.loads((output / 'partitions.json').read_text(encoding='utf-8'))
+    output_partitions = output_payload.get('partitions', output_payload)
+    final_train = [f'{full_prefix}{name}' for name in source_train]
+    missing = [name for name in final_train
+               if not (output / 'instance' / name).is_file()
+               or not (output / 'backbone' / f'{name}.backbone').is_file()]
+    if missing:
+        raise RuntimeError(f'Combined chain is incomplete: {len(missing)} final train instances missing')
+    keep = set(final_train)
+    for name in list(output_partitions.get('train', [])):
+        if name in keep:
+            continue
+        (output / 'instance' / name).unlink(missing_ok=True)
+        (output / 'backbone' / f'{name}.backbone').unlink(missing_ok=True)
+    output_partitions['train'] = final_train
+    (output / 'partitions.json').write_text(json.dumps(output_partitions, indent=2) + '\n', encoding='utf-8')
+    manifest={'kind':'combined','seed':a.seed,'stages':kinds,'source':str(source),
+              'source_train':len(source_train),'generated':len(final_train),
+              'train':len(output_partitions['train']),
+              'validation':len(output_partitions.get('validation', []))}
     (output/'combination.json').write_text(json.dumps(manifest,indent=2)+'\n',encoding='utf-8')
     return 0
 if __name__=='__main__': raise SystemExit(main())
+
