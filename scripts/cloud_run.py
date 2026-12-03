@@ -104,10 +104,21 @@ def main() -> int:
                          "--kinds", ",".join(job["combination"]), "--seed", str(job["seed"]),
                          "--replicas", "1", "--attempts", "20"]
             print("Generating combined dataset:", " ".join(generator), flush=True)
-            generated = subprocess.run(generator, cwd=repo, env={**os.environ, "PYTHONUNBUFFERED": "1"})
+            generation_log = work / "generation.log"
+            generated = subprocess.run(
+                generator,
+                cwd=repo,
+                env={**os.environ, "PYTHONUNBUFFERED": "1"},
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+            )
+            generation_log.write_text(generated.stdout or "", encoding="utf-8")
+            print(generated.stdout or "", end="", flush=True)
             if generated.returncode != 0:
                 write_status(status, job=args.job, state="failed", stage="generation",
-                             return_code=generated.returncode)
+                             return_code=generated.returncode,
+                             log=str(generation_log))
                 return generated.returncode
     elif job.get("augmentation_kind"):
         if dataset.exists():
