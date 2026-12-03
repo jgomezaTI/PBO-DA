@@ -150,4 +150,17 @@ puede eliminar artefactos inválidos; no recrearlos sin solicitud explícita.
   parciales sirven como controles interpretables y deben conservar manifiesto,
   parámetros, semilla, commit, hardware, logs y checkpoints.
 
+### Orden operativo por familia de problema
+
+- El trabajo se ejecuta y audita por familia completa, no mezclando benchmarks
+  entre notebooks o corridas.
+- Primero se deben completar las tres combinaciones de `CA`:
+  `combined-selective-constraint`, `combined-objective-synthetic` y
+  `combined-all`, todas con `seed-0`.
+- Una vez que las tres corridas de `CA` estén verificadas en Drive, se repite
+  exactamente el mismo ciclo para `MIS` y después para `MVC`.
+- No iniciar la familia siguiente mientras la familia actual no tenga sus tres
+  estados completos, validación 800/100, logs, manifiestos y checkpoints
+  auditados bajo `results`.
+
 
