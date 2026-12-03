@@ -2,6 +2,14 @@
 from __future__ import annotations
 import argparse, json, shutil, tempfile
 from pathlib import Path
+import sys
+
+# This runner is invoked both as `python -m scripts.materialize_combined` and
+# as `python scripts/materialize_combined.py` by the Colab cloud runner. In
+# the latter form Python puts `scripts/` (not the repository root) on
+# sys.path, so the package-style imports below would otherwise fail.
+if __package__ in {None, ""}:
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from scripts.materialize_polarity import main as polarity_main
 
@@ -19,7 +27,6 @@ def main() -> int:
         for i,kind in enumerate(kinds):
             nxt=output if i==len(kinds)-1 else Path(td)/f'stage-{i}'
             if kind=='selective-polarity':
-                import sys
                 old=sys.argv; sys.argv=['materialize_polarity.py',str(current),str(nxt)]
                 try: polarity_main()
                 finally: sys.argv=old
@@ -31,4 +38,3 @@ def main() -> int:
     (output/'combination.json').write_text(json.dumps(manifest,indent=2)+'\n',encoding='utf-8')
     return 0
 if __name__=='__main__': raise SystemExit(main())
-
