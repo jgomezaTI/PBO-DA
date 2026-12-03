@@ -34,7 +34,11 @@ def main() -> int:
                 from scripts.materialize_perturbation import materialize
                 materialize(current,nxt,kind=kind,seed=a.seed+i,replicas=a.replicas,attempts=a.attempts)
             current=nxt
-    manifest={'kind':'combined','seed':a.seed,'stages':kinds,'source':str(source),'generated':len(json.loads((output/'partitions.json').read_text())['partitions']['train'])-800}
+    partition_payload = json.loads((output / 'partitions.json').read_text(encoding='utf-8'))
+    # The official source dataset uses a top-level ``partitions`` key, while
+    # materialized datasets intentionally store the split lists directly.
+    output_partitions = partition_payload.get('partitions', partition_payload)
+    manifest={'kind':'combined','seed':a.seed,'stages':kinds,'source':str(source),'generated':len(output_partitions['train'])-800}
     (output/'combination.json').write_text(json.dumps(manifest,indent=2)+'\n',encoding='utf-8')
     return 0
 if __name__=='__main__': raise SystemExit(main())
