@@ -45,8 +45,6 @@ def ensure_upstreams(repo: Path) -> None:
     upstreams = (
         ("backpas", "https://github.com/bryan-alvarado-ulloa/backpas.git",
          "b5c633579fa73d673f3c4e65e177c89bcddea3d7"),
-        ("guroback", "https://github.com/bryan-alvarado-ulloa/guroback.git",
-         "428f7d112aa82a3b6b951793e1b9e6b712ef1cea7"),
     )
     external = repo / "external"
     external.mkdir(parents=True, exist_ok=True)
