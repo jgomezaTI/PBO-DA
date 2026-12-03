@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "defaults": {"epochs": 65, "threads": 4, "batch_size": 32, "batch_accumulation_size": 32, "cuda": true},
+  "jobs": [
+    {"problem":"MVC","technique":"combined-selective-constraint","seed":0,"dataset":"data/backpas/MVC-combined-selective-constraint-v1","source_dataset":"data/backpas/MVC","combination":["selective-polarity","constraint"]},
+    {"problem":"MIS","technique":"combined-selective-constraint","seed":0,"dataset":"data/backpas/MIS-combined-selective-constraint-v1","source_dataset":"data/backpas/MIS","combination":["selective-polarity","constraint"]},
+    {"problem":"CA","technique":"combined-selective-constraint","seed":0,"dataset":"data/backpas/CA-combined-selective-constraint-v1","source_dataset":"data/backpas/CA","combination":["selective-polarity","constraint"]},
+    {"problem":"MVC","technique":"combined-objective-synthetic","seed":0,"dataset":"data/backpas/MVC-combined-objective-synthetic-v1","source_dataset":"data/backpas/MVC","combination":["objective","synthetic"]},
+    {"problem":"MIS","technique":"combined-objective-synthetic","seed":0,"dataset":"data/backpas/MIS-combined-objective-synthetic-v1","source_dataset":"data/backpas/MIS","combination":["objective","synthetic"]},
+    {"problem":"CA","technique":"combined-objective-synthetic","seed":0,"dataset":"data/backpas/CA-combined-objective-synthetic-v1","source_dataset":"data/backpas/CA","combination":["objective","synthetic"]},
+    {"problem":"MVC","technique":"combined-all","seed":0,"dataset":"data/backpas/MVC-combined-all-v1","source_dataset":"data/backpas/MVC","combination":["selective-polarity","constraint","objective","synthetic"]},
+    {"problem":"MIS","technique":"combined-all","seed":0,"dataset":"data/backpas/MIS-combined-all-v1","source_dataset":"data/backpas/MIS","combination":["selective-polarity","constraint","objective","synthetic"]},
+    {"problem":"CA","technique":"combined-all","seed":0,"dataset":"data/backpas/CA-combined-all-v1","source_dataset":"data/backpas/CA","combination":["selective-polarity","constraint","objective","synthetic"]}
+  ]
+}
+
