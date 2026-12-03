@@ -163,10 +163,21 @@ def main() -> int:
         prepare = [sys.executable, "-m", "backbone_pbo.cli", "prepare-backpas", str(dataset),
                    "--work-dir", str(work), "--runtime", "colab"]
         print("Preparing BackPaS inputs:", " ".join(prepare), flush=True)
-        prepared = subprocess.run(prepare, cwd=repo, env={**os.environ, "PYTHONUNBUFFERED": "1"})
+        preparation_log = work / "preparation.log"
+        prepared = subprocess.run(
+            prepare,
+            cwd=repo,
+            env={**os.environ, "PYTHONUNBUFFERED": "1"},
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+        )
+        preparation_log.write_text(prepared.stdout or "", encoding="utf-8")
+        print(prepared.stdout or "", end="", flush=True)
         if prepared.returncode != 0:
             write_status(status, job=args.job, state="failed", stage="preparation",
-                         return_code=prepared.returncode)
+                         return_code=prepared.returncode,
+                         log=str(preparation_log))
             return prepared.returncode
 
     command = [sys.executable, "-m", "backbone_pbo.cli", "train-backpas", str(dataset),
