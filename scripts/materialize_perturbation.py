@@ -57,7 +57,9 @@ def perturb_selective_polarity(instance: PBOInstance, rng: random.Random) -> PBO
 
 
 _LP_TERM = re.compile(r"(?P<sign>[+-])(?P<coef>\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)\s+(?P<var>[A-Za-z_]\w*)")
-_LP_RELATION = re.compile(r"^(?P<prefix>\s*[^:]+:\s*)(?P<lhs>.*?)(?P<op>>=|<=|=)\s*(?P<rhs>[+-]?\d+(?:\.\d+)?)\s*$")
+# BackPAS CA LPs use unnamed constraint rows (for example `+1 x1 <= 1`),
+# while MVC files may use named rows (`c1: ...`).  Accept both forms.
+_LP_RELATION = re.compile(r"^(?P<prefix>\s*(?:[^:]+:\s*)?)(?P<lhs>.*?)(?P<op>>=|<=|=)\s*(?P<rhs>[+-]?\d+(?:\.\d+)?)\s*$")
 _MIS_EDGE = re.compile(r"^(?P<prefix>\s*[^:]+:\s*)\+\s*x(?P<u>\d+)\s+\+\s*x(?P<v>\d+)\s*<=\s*1\s*$", re.IGNORECASE)
 
 
@@ -85,13 +87,16 @@ def perturb_lp_text(content: str, kind: str, rng: random.Random) -> tuple[str, s
                  for match in _LP_TERM.finditer(lines[i]) if match.group("var") not in selected]
         if not terms:
             raise ValueError("No objective terms found in LP")
-        index, match = rng.choice(terms)
-        old = float(match.group("coef")) * (1 if match.group("sign") == "+" else -1)
-        new = old + rng.choice((-1, 1))
-        if new == 0:
-            raise ValueError("Objective perturbation removed a term")
-        replacement = f"{'+' if new > 0 else '-'}{abs(new):.15g} {match.group('var')}"
-        lines[index] = lines[index][:match.start()] + replacement + lines[index][match.end():]
+        # Scaling every objective coefficient preserves the ordering of every
+        # feasible solution, unlike changing one coefficient. It therefore
+        # preserves the exact backbone while still producing a distinct
+        # objective for MVC's fractional LP instances.
+        scale = 1.000001 if rng.random() < 0.5 else 0.999999
+        for index, match in terms:
+            old = float(match.group("coef")) * (1 if match.group("sign") == "+" else -1)
+            new = old * scale
+            replacement = f"{'+' if new > 0 else '-'}{abs(new):.15g} {match.group('var')}"
+            lines[index] = lines[index][:match.start()] + replacement + lines[index][match.end():]
     return "\n".join(lines) + "\n", selected
 
 
@@ -549,7 +554,7 @@ def materialize(source: Path, output: Path, *, kind: str, seed: int,
                                "other OPB/LP/MPS edits"),
               "perturbation": ("MIS: add or remove exactly one edge constraint x_u+x_v<=1, "
                                "accepted only when the optimum and all optimum edge assignments "
-                               "are preserved; other problems: single RHS +/-1; objective coefficient +/-1")}
+                               "are preserved; other problems: single RHS +/-1; LP objective coefficient +/-1e-6")}
     (partial / "augmentation.json").write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
     partial.replace(output)
     return {"generated": len(generated), "rejected": rejected}
@@ -574,3 +579,4 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
