@@ -171,6 +171,21 @@ def main() -> int:
     if not dataset.is_dir():
         raise SystemExit(f"Dataset directory is missing: {dataset}")
 
+    partitions_path = dataset / "partitions.json"
+    if not partitions_path.is_file():
+        raise SystemExit(f"Dataset is missing its official partition manifest: {partitions_path}")
+    partitions = json.loads(partitions_path.read_text(encoding="utf-8")).get("partitions", {})
+    train_count = len(partitions.get("train", []))
+    validation_count = len(partitions.get("validation", []))
+    if train_count != 800 or validation_count != 100:
+        write_status(status, job=args.job, state="failed", stage="preflight",
+                     return_code=2, train_count=train_count,
+                     validation_count=validation_count)
+        raise SystemExit(
+            f"Invalid thesis partitions for {args.job}: train={train_count}, "
+            f"validation={validation_count}; expected train=800, validation=100"
+        )
+
     ensure_upstreams(repo)
 
     # BackPaS needs graph caches and a fixed partitions.pkl under each job's
