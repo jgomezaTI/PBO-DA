@@ -40,6 +40,24 @@ def write_status(path: Path, **fields: object) -> None:
     path.write_text(json.dumps(current, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
 
+def ensure_upstreams(repo: Path) -> None:
+    """Materialize the pinned upstream checkouts required by BackPaS."""
+    upstreams = (
+        ("backpas", "https://github.com/bryan-alvarado-ulloa/backpas.git",
+         "b5c633579fa73d673f3c4e65e177c89bcddea3d7"),
+        ("guroback", "https://github.com/bryan-alvarado-ulloa/guroback.git",
+         "428f7d112aa82a3b6b951793e1b9e6b712ef1cea7"),
+    )
+    external = repo / "external"
+    external.mkdir(parents=True, exist_ok=True)
+    for name, url, commit in upstreams:
+        destination = external / name
+        if not (destination / ".git").is_dir():
+            subprocess.run(["git", "clone", url, str(destination)], cwd=repo, check=True)
+        subprocess.run(["git", "-C", str(destination), "fetch", "--quiet", "origin", commit], check=True)
+        subprocess.run(["git", "-C", str(destination), "checkout", "--quiet", "--detach", commit], check=True)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--repo", type=Path, default=Path.cwd())
@@ -154,6 +172,8 @@ def main() -> int:
                 return generated.returncode
     if not dataset.is_dir():
         raise SystemExit(f"Dataset directory is missing: {dataset}")
+
+    ensure_upstreams(repo)
 
     # BackPaS needs graph caches and a fixed partitions.pkl under each job's
     # work directory. Build them on demand once for newly materialized data.
