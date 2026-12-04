@@ -1,6 +1,6 @@
 """Materialize a combined augmentation by deterministic sequential transforms."""
 from __future__ import annotations
-import argparse, json, shutil, tempfile
+import argparse, json, shutil
 from pathlib import Path
 import sys
 
@@ -22,19 +22,25 @@ def main() -> int:
     if output.exists(): raise SystemExit(f"Refusing to overwrite existing output: {output}")
     kinds=[x.strip() for x in a.kinds.split(',') if x.strip()]
     if not kinds: raise SystemExit('At least one augmentation kind is required')
-    with tempfile.TemporaryDirectory(prefix='pbo-combined-') as td:
-        current=source
-        for i,kind in enumerate(kinds):
-            nxt=output if i==len(kinds)-1 else Path(td)/f'stage-{i}'
-            if kind=='selective-polarity':
-                import sys
-                old=sys.argv; sys.argv=['materialize_polarity.py',str(current),str(nxt)]
-                try: polarity_main()
-                finally: sys.argv=old
-            else:
-                from scripts.materialize_perturbation import materialize
-                materialize(current,nxt,kind=kind,seed=a.seed+i,replicas=a.replicas,attempts=a.attempts)
+    # Keep intermediate stages in Drive so a disconnected Colab runtime can
+    # resume from the last completed instance/stage instead of restarting.
+    work_root = output.with_name(f'.{output.name}.partial')
+    work_root.mkdir(parents=True, exist_ok=True)
+    current=source
+    for i,kind in enumerate(kinds):
+        nxt=work_root/f'stage-{i}'
+        if (nxt/'partitions.json').is_file():
             current=nxt
+            continue
+        if kind=='selective-polarity':
+            import sys
+            old=sys.argv; sys.argv=['materialize_polarity.py',str(current),str(nxt)]
+            try: polarity_main()
+            finally: sys.argv=old
+        else:
+            from scripts.materialize_perturbation import materialize
+            materialize(current,nxt,kind=kind,seed=a.seed+i,replicas=a.replicas,attempts=a.attempts)
+        current=nxt
     # Each stage materializer preserves its input train split and appends the
     # derived instances.  A combined thesis dataset must contain exactly one
     # final transformed instance per source train instance, not the originals
@@ -46,6 +52,10 @@ def main() -> int:
     prefixes = {'selective-polarity': 'polarity_',
                 'constraint': 'aug0_', 'objective': 'aug0_', 'synthetic': 'aug0_'}
     full_prefix = ''.join(prefixes[kind] for kind in reversed(kinds))
+    # Publish only after every stage has completed and been validated.
+    if output.exists():
+        raise SystemExit(f'Refusing to overwrite existing output: {output}')
+    shutil.copytree(current, output)
     output_payload = json.loads((output / 'partitions.json').read_text(encoding='utf-8'))
     output_partitions = output_payload.get('partitions', output_payload)
     final_train = [f'{full_prefix}{name}' for name in source_train]
