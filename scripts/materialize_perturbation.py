@@ -137,8 +137,39 @@ def perturb_mis_edge_text(content: str, rng: random.Random) -> tuple[str, dict[s
     }
 
 
+def _configure_gurobi_from_colab_secret() -> None:
+    """Load the optional Colab WLS secret into the runner's env names."""
+    if os.environ.get("PBO_GUROBI_WLSACCESSID") and os.environ.get("PBO_GUROBI_WLSSECRET"):
+        return
+    try:
+        from google.colab import userdata
+        raw = userdata.get("GUROBI_WLS_LICENSE")
+    except Exception:
+        return
+    if not raw:
+        return
+    try:
+        payload = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise RuntimeError(
+            "GUROBI_WLS_LICENSE must be JSON with WLSAccessID, WLSSecret, "
+            "and optional LicenseID"
+        ) from exc
+    for key, env_name in (("WLSAccessID", "PBO_GUROBI_WLSACCESSID"),
+                          ("WLSSecret", "PBO_GUROBI_WLSSECRET"),
+                          ("LicenseID", "PBO_GUROBI_LICENSEID")):
+        if key in payload:
+            os.environ[env_name] = str(payload[key])
+    if not (os.environ.get("PBO_GUROBI_WLSACCESSID") and
+            os.environ.get("PBO_GUROBI_WLSSECRET")):
+        raise RuntimeError(
+            "GUROBI_WLS_LICENSE is missing WLSAccessID or WLSSecret"
+        )
+
+
 def exact_backbone_lp(path: Path) -> dict[str, str] | None:
     """Compute exact optimum backbone labels for LP/MPS using Gurobi."""
+    _configure_gurobi_from_colab_secret()
     try:
         import gurobipy as gp
     except ImportError as exc:
