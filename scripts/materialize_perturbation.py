@@ -418,6 +418,18 @@ def materialize(source: Path, output: Path, *, kind: str, seed: int,
         if existing_recipe != recipe:
             shutil.rmtree(partial)
     partitions = partitions_of(source)
+    # LP/MPS/OPB perturbations must regenerate exact backbones.  Do not let
+    # every candidate be silently rejected when the exact solver is absent;
+    # fail before spending thousands of attempts and leave a clear diagnostic.
+    if kind in {"constraint", "objective", "synthetic"}:
+        try:
+            import gurobipy  # noqa: F401
+        except Exception as exc:
+            raise RuntimeError(
+                "Exact backbone regeneration for this augmentation requires "
+                "gurobipy and a valid Gurobi license; install/configure it "
+                "before materializing the dataset."
+            ) from exc
     output_instance = partial / "instance"
     output_backbone = partial / "backbone"
     partial.mkdir(parents=True, exist_ok=True)
