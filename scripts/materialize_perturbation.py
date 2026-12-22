@@ -466,6 +466,36 @@ def materialize(source: Path, output: Path, *, kind: str, seed: int,
     partial.mkdir(parents=True, exist_ok=True)
     output_instance.mkdir(exist_ok=True)
     output_backbone.mkdir(exist_ok=True)
+    # A runtime can die after writing the last generated pair but before the
+    # final manifests/rename below. Recover that completed stage instead of
+    # regenerating all 800 instances.
+    expected_generated = [
+        (f"aug{replica}_{Path(name).stem}.lp" if Path(name).suffix.lower() == ".mps"
+         else f"aug{replica}_{name}")
+        for name in partitions.get("train", [])
+        for replica in range(replicas)
+    ]
+    if expected_generated and all(
+        (output_instance / name).is_file()
+        and (output_backbone / f"{name}.backbone").is_file()
+        for name in expected_generated
+    ):
+        recovered_partitions = {
+            "train": list(partitions.get("train", [])) + expected_generated,
+            "validation": list(partitions.get("validation", [])),
+            "test": list(partitions.get("test", [])),
+        }
+        (partial / "partitions.json").write_text(
+            json.dumps(recovered_partitions, indent=2) + "\n", encoding="utf-8"
+        )
+        (partial / "augmentation.json").write_text(json.dumps({
+            "kind": kind, "seed": seed, "replicas_per_train_instance": replicas,
+            "attempts_per_replica": attempts, "generated": len(expected_generated),
+            "recovered_after_interruption": True,
+        }, indent=2) + "\n", encoding="utf-8")
+        partial.replace(output)
+        return {"generated": len(expected_generated), "rejected": 0,
+                "recovered_after_interruption": 1}
     recipe_tmp = recipe_path.with_suffix(".tmp")
     recipe_tmp.write_text(json.dumps(recipe, sort_keys=True) + "\n", encoding="utf-8")
     os.replace(recipe_tmp, recipe_path)
