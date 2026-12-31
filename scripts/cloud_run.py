@@ -174,7 +174,10 @@ def main() -> int:
     partitions_path = dataset / "partitions.json"
     if not partitions_path.is_file():
         raise SystemExit(f"Dataset is missing its official partition manifest: {partitions_path}")
-    partitions = json.loads(partitions_path.read_text(encoding="utf-8")).get("partitions", {})
+    # Manifests produced by materialize_combined.py are direct maps
+    # (train/validation/test). Accept the legacy wrapped form as well.
+    manifest = json.loads(partitions_path.read_text(encoding="utf-8"))
+    partitions = manifest.get("partitions", manifest) if isinstance(manifest, dict) else {}
     train_count = len(partitions.get("train", []))
     validation_count = len(partitions.get("validation", []))
     if train_count != 800 or validation_count != 100:
