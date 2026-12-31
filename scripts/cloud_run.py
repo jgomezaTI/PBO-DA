@@ -194,6 +194,13 @@ def main() -> int:
     # BackPaS needs graph caches and a fixed partitions.pkl under each job's
     # work directory. Build them on demand once for newly materialized data.
     write_status(status, job=args.job, state="preparing")
+    runner_env = {
+        **os.environ,
+        "PYTHONUNBUFFERED": "1",
+        "PYTHONPATH": os.pathsep.join(
+            item for item in (str(repo / "src"), os.environ.get("PYTHONPATH", "")) if item
+        ),
+    }
     graph_cache = dataset / "ml_dataset_literals"
     if not (work / "partitions.pkl").exists() or not graph_cache.is_dir():
         prepare = [sys.executable, "-m", "backbone_pbo.cli", "prepare-backpas", str(dataset),
@@ -203,7 +210,7 @@ def main() -> int:
         prepared = subprocess.run(
             prepare,
             cwd=repo,
-            env={**os.environ, "PYTHONUNBUFFERED": "1"},
+            env=runner_env,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
@@ -228,7 +235,7 @@ def main() -> int:
         command.append("--resume")
     print(" ".join(command))
     write_status(status, job=args.job, state="training", stage="training", command=command)
-    result = subprocess.run(command, cwd=repo, env={**os.environ, "PYTHONUNBUFFERED": "1"})
+    result = subprocess.run(command, cwd=repo, env=runner_env)
     write_status(status, job=args.job, state="completed" if result.returncode == 0 else "failed",
                  return_code=result.returncode)
     return result.returncode
