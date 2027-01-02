@@ -322,17 +322,29 @@ def train_backpas(
     if use_cuda:
         arguments += " --use_cuda"
     command = _environment_command(arguments, runtime=runtime, distribution=distribution)
+    if runtime == "colab":
+        command = [sys.executable, str(runner), "--script", str(backpas_train),
+                   "--seed", str(seed), "--threads", str(threads), "--",
+                   "--ml_dataset_path", str(graph_dir), "--dataset_wkdir_path", str(work),
+                   "--graph_type", "literals", "--layer_type", "GTR", "--num_layers", "8",
+                   "--epochs", str(epochs), "--learning_rate", "0.001",
+                   "--batch_size", str(batch_size),
+                   "--batch_accumulation_size", str(batch_accumulation_size)]
+        if resume:
+            command.append("--continue_training_from_last_epoch")
+        if use_cuda:
+            command.append("--use_cuda")
     started = datetime.now(UTC).isoformat()
     process_log = work / "training-process.log"
     with process_log.open("a" if resume else "w", encoding="utf-8", newline="\n") as stream:
-        completed = subprocess.run(
-            command,
-            check=False,
-            stdout=stream,
-            stderr=subprocess.STDOUT,
-            text=True,
-        )
-    if completed.returncode != 0:
+        with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                              text=True, bufsize=1) as process:
+            for line in process.stdout:
+                stream.write(line)
+                stream.flush()
+                print(line, end="", flush=True)
+            returncode = process.wait()
+    if returncode != 0:
         detail = _tail_text(process_log, maximum_characters=4000)
         raise BackPaSError(f"BackPaS training failed; see {process_log}\n{detail}")
     return collect_training_results(
