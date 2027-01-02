@@ -111,7 +111,8 @@ def main() -> int:
         print(f"generation={job.get('augmentation_kind', 'existing dataset')}")
         return 0
     work.mkdir(parents=True, exist_ok=True)
-    write_status(status, job=args.job, state="generating" if job.get("augmentation_kind") else "preparing")
+    write_status(status, job=args.job, state="generating" if job.get("augmentation_kind") else "preparing",
+                 stage="initializing", return_code=None, train_count=None, validation_count=None)
     if job.get("combination"):
         if dataset.exists():
             manifest_path = dataset / "combination.json"
@@ -187,6 +188,8 @@ def main() -> int:
     partitions = manifest.get("partitions", manifest) if isinstance(manifest, dict) else {}
     train_count = len(partitions.get("train", []))
     validation_count = len(partitions.get("validation", []))
+    write_status(status, job=args.job, state="preparing", stage="preflight",
+                 train_count=train_count, validation_count=validation_count)
     if train_count != 800 or validation_count != 100:
         write_status(status, job=args.job, state="failed", stage="preflight",
                      return_code=2, train_count=train_count,
