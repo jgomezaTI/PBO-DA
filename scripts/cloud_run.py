@@ -244,22 +244,25 @@ def main() -> int:
                "--threads", str(threads), "--batch-size", str(defaults.get("batch_size", 8)),
                "--batch-accumulation-size", str(defaults.get("batch_accumulation_size", 32)),
                "--runtime", "colab"]
+    use_cuda = False
     if not args.cpu and defaults.get("cuda", True):
         gpu_check = subprocess.run(
-            [sys.executable, "-c", "import torch; assert torch.cuda.is_available(); print(torch.cuda.get_device_name(0))"],
+            [sys.executable, "-c", "import torch; print(torch.cuda.get_device_name(0) if torch.cuda.is_available() else '')"],
             cwd=repo, env=runner_env, capture_output=True, text=True, check=False,
         )
-        if gpu_check.returncode != 0:
-            write_status(status, job=args.job, state="failed", stage="cuda_preflight",
-                         return_code=gpu_check.returncode, stderr=gpu_check.stderr)
-            raise SystemExit("CUDA preflight failed; training was not started")
-        print(f"CUDA_TRAINING_DEVICE {gpu_check.stdout.strip()}", flush=True)
+        if gpu_check.returncode == 0 and gpu_check.stdout.strip():
+            use_cuda = True
+            print(f"CUDA_TRAINING_DEVICE {gpu_check.stdout.strip()}", flush=True)
+        else:
+            print("CUDA_UNAVAILABLE_FALLBACK CPU", flush=True)
+    if use_cuda:
         command.append("--cuda")
     has_checkpoint = (work / "last-model.pth").exists() or (work / "ml_training/graph_with_literals_8_GTR/last_model.pth").exists()
     if args.resume or has_checkpoint:
         command.append("--resume")
     print("TRAINING_STARTED", " ".join(command), flush=True)
     write_status(status, job=args.job, state="training", stage="training",
+                 device="cuda" if use_cuda else "cpu",
                  training_started_at=datetime.now(timezone.utc).isoformat(), command=command)
     result = subprocess.run(command, cwd=repo, env=runner_env)
     write_status(status, job=args.job, state="completed" if result.returncode == 0 else "failed",
