@@ -121,10 +121,10 @@ def main() -> int:
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
             if manifest.get("stages") != job["combination"] or int(manifest.get("generated", 0)) <= 0:
                 raise SystemExit(f"Existing combined dataset recipe does not match this job: {dataset}")
-            if job["combination"] == ["selective-polarity", "constraint"] and manifest.get("generator_version") != 2:
+            if job["combination"] == ["selective-polarity", "constraint"] and manifest.get("generator_version") != 3:
                 raise SystemExit(
                     f"Unverified legacy selective-constraint dataset: {dataset}. "
-                    "Regenerate with generator_version=2 before training."
+                    "Regenerate with generator_version=3 before training."
                 )
             print(f"Reusing validated combined dataset: {dataset}", flush=True)
         else:

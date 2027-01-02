@@ -18,76 +18,15 @@ from pathlib import Path
 from backbone_pbo.backbone import loads_backbone, transform_backbone
 from backbone_pbo.io.lp import invert_lp
 from scripts.materialize_perturbation import (
-    _configure_gurobi_from_colab_secret,
-    exact_backbone_lp,
     perturb_lp_text,
     perturb_mis_edge_text,
     render_backbone,
 )
+from scripts.scip_certification import certify_mis, exact_backbone
 
 
-def certify_mis_edge(candidate: Path, original: Path, backbone: Path,
-                     edge: tuple[int, int], operation: str) -> dict[str, str] | None:
-    """Require identical optimal solution sets after a single edge edit."""
-    import gurobipy as gp
-
-    env = gp.Env(empty=True)
-    models = []
-    try:
-        env.setParam("OutputFlag", 0)
-        for parameter, variable in (
-            ("LicenseID", "PBO_GUROBI_LICENSEID"),
-            ("WLSAccessID", "PBO_GUROBI_WLSACCESSID"),
-            ("WLSSecret", "PBO_GUROBI_WLSSECRET"),
-        ):
-            if os.environ.get(variable):
-                value = int(os.environ[variable]) if parameter == "LicenseID" else os.environ[variable]
-                env.setParam(parameter, value)
-        env.start()
-        for path, suffix in ((original, "source"), (candidate, "edit")):
-            model = gp.read(str(path), env=env)
-            models.append(model)
-            model.Params.OutputFlag = 1
-            model.Params.LogToConsole = 0
-            model.Params.LogFile = str(
-                Path(os.environ["PBO_GUROBI_LOG_DIR"]) / f"{candidate.stem}_{suffix}.gurobi.log"
-            )
-            model.Params.MIPGap = 0
-            model.Params.MIPGapAbs = 0
-            model.Params.DualReductions = 0
-            model.Params.Threads = 4
-            model.Params.TimeLimit = float(os.environ.get("PBO_GUROBI_TIMELIMIT", "900"))
-            model.optimize()
-            if model.Status != gp.GRB.OPTIMAL:
-                return None
-        source_model, edited_model = models
-        optimum = source_model.ObjVal
-        if abs(edited_model.ObjVal - optimum) > 1e-8:
-            return None
-        # Test the edge on the larger feasible region. For an added edge this
-        # is the source; for a removed edge it is the edited model.
-        larger = source_model if operation == "add_edge" else edited_model
-        objective = larger.getObjective()
-        if larger.ModelSense == gp.GRB.MAXIMIZE:
-            larger.addConstr(objective >= optimum - 1e-8)
-        else:
-            larger.addConstr(objective <= optimum + 1e-8)
-        u, v = edge
-        a, b = larger.getVarByName(f"x{u}"), larger.getVarByName(f"x{v}")
-        if a is None or b is None:
-            return None
-        larger.setObjective(a + b, gp.GRB.MAXIMIZE)
-        larger.optimize()
-        if larger.Status != gp.GRB.OPTIMAL or larger.ObjVal > 1 + 1e-8:
-            return None
-        labels = loads_backbone(
-            backbone.read_text(encoding="ascii"), [v.VarName for v in source_model.getVars()]
-        )
-        return {name: label.name for name, label in labels.items()}
-    finally:
-        for model in models:
-            model.dispose()
-        env.dispose()
+def certify_mis_edge(candidate, original, backbone, edge, operation):
+    return certify_mis(candidate, original, backbone, edge, operation)
 
 
 def materialize(source: Path, output: Path, *, problem: str, seed: int, attempts: int) -> None:
@@ -108,7 +47,7 @@ def materialize(source: Path, output: Path, *, problem: str, seed: int, attempts
             raise ValueError(f"Missing or invalid source pair: {name}")
     partial = output.with_name(f".{output.name}.partial")
     recipe = {
-        "version": 2, "problem": problem, "seed": seed, "attempts": attempts,
+        "version": 3, "solver": "SCIP", "problem": problem, "seed": seed, "attempts": attempts,
         "source": str(source),
         "source_manifest_sha256": hashlib.sha256(
             (source / "partitions.json").read_bytes()
@@ -123,9 +62,8 @@ def materialize(source: Path, output: Path, *, problem: str, seed: int, attempts
         recipe_path.write_text(json.dumps(recipe, indent=2) + "\n", encoding="utf-8")
     for directory in ("instance", "backbone", "provenance", "solver-logs"):
         (partial / directory).mkdir(exist_ok=True)
-    _configure_gurobi_from_colab_secret()
-    previous_log_dir = os.environ.get("PBO_GUROBI_LOG_DIR")
-    os.environ["PBO_GUROBI_LOG_DIR"] = str(partial / "solver-logs")
+    previous_log_dir = os.environ.get("PBO_SCIP_LOG_DIR")
+    os.environ["PBO_SCIP_LOG_DIR"] = str(partial / "solver-logs")
     final_train = []
     try:
         with tempfile.TemporaryDirectory(prefix="pbo-candidate-") as temp:
@@ -171,7 +109,7 @@ def materialize(source: Path, output: Path, *, problem: str, seed: int, attempts
                             operation["operation"],
                         )
                     else:
-                        certified = exact_backbone_lp(candidate)
+                        certified = exact_backbone(candidate)
                     if certified is not None:
                         break
                 else:
@@ -213,11 +151,11 @@ def materialize(source: Path, output: Path, *, problem: str, seed: int, attempts
         (partial / "combination.json").write_text(json.dumps({
             "kind": "combined", "seed": seed, "stages": ["selective-polarity", "constraint"],
             "source": str(source), "source_train": 800, "generated": 800,
-            "train": 800, "validation": 100, "generator_version": 2,
+            "train": 800, "validation": 100, "generator_version": 3, "solver": "SCIP",
         }, indent=2) + "\n", encoding="utf-8")
         partial.rename(output)
     finally:
         if previous_log_dir is None:
-            os.environ.pop("PBO_GUROBI_LOG_DIR", None)
+            os.environ.pop("PBO_SCIP_LOG_DIR", None)
         else:
-            os.environ["PBO_GUROBI_LOG_DIR"] = previous_log_dir
+            os.environ["PBO_SCIP_LOG_DIR"] = previous_log_dir
