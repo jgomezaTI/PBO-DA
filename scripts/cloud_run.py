@@ -210,7 +210,14 @@ def main() -> int:
     graph_cache = dataset / "ml_dataset_literals"
     if not (work / "partitions.pkl").exists() or not graph_cache.is_dir():
         write_status(status, job=args.job, state="preparing", stage="backpas_inputs")
-        prepare = [sys.executable, "-m", "backbone_pbo.cli", "prepare-backpas", str(dataset),
+        # Invoke the checked-out CLI by absolute path as well as setting
+        # PYTHONPATH.  This avoids Colab's module-resolution differences and
+        # never recomputes the labelled backbones; prepare-backpas only builds
+        # the ML graph cache and the partition pickle from existing artifacts.
+        cli = repo / "src" / "backbone_pbo" / "cli.py"
+        if not cli.is_file():
+            raise SystemExit(f"Missing backbone CLI: {cli}")
+        prepare = [sys.executable, str(cli), "prepare-backpas", str(dataset),
                    "--work-dir", str(work), "--runtime", "colab"]
         print("Preparing BackPaS inputs:", " ".join(prepare), flush=True)
         preparation_log = work / "preparation.log"
