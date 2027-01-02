@@ -18,11 +18,43 @@ from pathlib import Path
 from backbone_pbo.backbone import loads_backbone, transform_backbone
 from backbone_pbo.io.lp import invert_lp
 from scripts.materialize_perturbation import (
+    _MIS_EDGE,
     perturb_lp_text,
     perturb_mis_edge_text,
     render_backbone,
 )
 from scripts.scip_certification import certify_mis, exact_backbone
+
+
+def mis_addition_from_backbone(original, labels, rng):
+    """An edge incident to a backbone-zero vertex preserves every optimum."""
+    vertices = sorted(int(name[1:]) for name in labels if re.fullmatch(r"x\d+", name))
+    zeros = {int(name[1:]) for name, label in labels.items()
+             if re.fullmatch(r"x\d+", name) and label.name == "B0"}
+    lines = original.splitlines()
+    edges = {tuple(sorted((int(m.group("u")), int(m.group("v")))))
+             for line in lines if (m := _MIS_EDGE.match(line))}
+    if not zeros or not edges:
+        return None
+    edge = None
+    for _ in range(10000):
+        u, v = sorted(rng.sample(vertices, 2))
+        if (u in zeros or v in zeros) and (u, v) not in edges:
+            edge = (u, v)
+            break
+    if edge is None:
+        return None
+    u, v = edge
+    insertion = next((i for i, line in enumerate(lines)
+                      if line.strip().lower() in {"binary", "binaries"}), None)
+    if insertion is None:
+        raise ValueError("Missing binary section")
+    lines.insert(insertion, f"C_aug_edge_{u}_{v}: + x{u} + x{v} <= 1")
+    return "\n".join(lines) + "\n", {
+        "operation": "add_edge", "edge": [u, v],
+        "certificate": "official_backbone_B0_endpoint",
+        "original_edge_count": len(edges), "result_edge_count": len(edges) + 1,
+    }, {name: label.name for name, label in labels.items()}
 
 
 def certify_mis_edge(candidate, original, backbone, edge, operation):
@@ -47,7 +79,7 @@ def materialize(source: Path, output: Path, *, problem: str, seed: int, attempts
             raise ValueError(f"Missing or invalid source pair: {name}")
     partial = output.with_name(f".{output.name}.partial")
     recipe = {
-        "version": 3, "solver": "SCIP", "problem": problem, "seed": seed, "attempts": attempts,
+        "version": 4, "solver": "SCIP", "problem": problem, "seed": seed, "attempts": attempts,
         "source": str(source),
         "source_manifest_sha256": hashlib.sha256(
             (source / "partitions.json").read_bytes()
@@ -74,7 +106,7 @@ def materialize(source: Path, output: Path, *, problem: str, seed: int, attempts
                 variables = sorted(set(re.findall(r"\b(?:x|v)\d+\b", original)))
                 if len(variables) < 2:
                     raise ValueError(f"Insufficient variables: {name}")
-                loads_backbone(backbone.read_text(encoding="ascii"), variables)
+                source_labels = loads_backbone(backbone.read_text(encoding="ascii"), variables)
                 derived = f"aug0_polarity_{name}"
                 final_train.append(derived)
                 target = partial / "instance" / derived
@@ -96,14 +128,19 @@ def materialize(source: Path, output: Path, *, problem: str, seed: int, attempts
                 rng = random.Random(int.from_bytes(seed_bytes, "big"))
                 selected = set(rng.sample(variables, max(1, len(variables) // 2)))
                 candidate = Path(temp) / derived
+                safe = mis_addition_from_backbone(original, source_labels, rng) if problem == "MIS" else None
                 for attempt in range(attempts):
-                    if problem == "MIS":
+                    if safe:
+                        edited, operation, certified = safe
+                    elif problem == "MIS":
                         edited, operation = perturb_mis_edge_text(original, rng)
                     else:
                         edited, _ = perturb_lp_text(original, "constraint", rng)
                         operation = {"operation": "single_rhs_change"}
                     candidate.write_text(edited, encoding="ascii")
-                    if problem == "MIS":
+                    if safe:
+                        pass
+                    elif problem == "MIS":
                         certified = certify_mis_edge(
                             candidate, instance, backbone, tuple(operation["edge"]),
                             operation["operation"],
@@ -151,7 +188,7 @@ def materialize(source: Path, output: Path, *, problem: str, seed: int, attempts
         (partial / "combination.json").write_text(json.dumps({
             "kind": "combined", "seed": seed, "stages": ["selective-polarity", "constraint"],
             "source": str(source), "source_train": 800, "generated": 800,
-            "train": 800, "validation": 100, "generator_version": 3, "solver": "SCIP",
+            "train": 800, "validation": 100, "generator_version": 4, "solver": "SCIP",
         }, indent=2) + "\n", encoding="utf-8")
         partial.rename(output)
     finally:
