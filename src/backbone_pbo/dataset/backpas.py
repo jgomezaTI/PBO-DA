@@ -9,6 +9,7 @@ import pickle
 import platform
 import shutil
 import subprocess
+import sys
 from collections.abc import Iterable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -228,18 +229,24 @@ def prepare_backpas(
     backpas = repository_root() / "external/backpas"
     if not backpas.is_dir():
         raise BackPaSError("external/backpas is missing; run scripts/setup_upstreams.ps1")
-    script = backpas / "src/1_create_ml_dataset.py"
+    script = repository_root() / "scripts/prepare_backpas_graphs.py"
     script_runtime = _runtime_path(script, runtime=runtime, distribution=distribution)
     root_runtime = _runtime_path(root, runtime=runtime, distribution=distribution)
-    arguments = (
-        f"python {shell_quote(script_runtime)} "
-        f"--dataset_path {shell_quote(root_runtime)} "
-        f"--graph_type {shell_quote(graph_type)}"
-    )
-    command = _environment_command(arguments, runtime=runtime, distribution=distribution)
-    completed = subprocess.run(command, check=False, capture_output=True, text=True)
+    upstream_runtime = _runtime_path(backpas, runtime=runtime, distribution=distribution)
+    limits_json = json.dumps(limits or {})
+    if runtime == "colab":
+        command = [sys.executable, str(script), str(root), "--upstream", str(backpas),
+                   "--graph-type", graph_type, "--limits", limits_json]
+    else:
+        arguments = (
+            f"python {shell_quote(script_runtime)} {shell_quote(root_runtime)} "
+            f"--upstream {shell_quote(upstream_runtime)} --graph-type {shell_quote(graph_type)} "
+            f"--limits {shell_quote(limits_json)}"
+        )
+        command = _environment_command(arguments, runtime=runtime, distribution=distribution)
+    completed = subprocess.run(command, check=False)
     if completed.returncode != 0:
-        raise BackPaSError(completed.stderr.strip() or completed.stdout.strip())
+        raise BackPaSError(f"BackPaS graph conversion failed with exit code {completed.returncode}; see preparation log")
 
     graph_dir = root / f"ml_dataset_{graph_type}"
     missing_graphs = [

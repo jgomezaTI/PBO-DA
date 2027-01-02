@@ -229,30 +229,20 @@ def main() -> int:
                    "--work-dir", str(work), "--runtime", "colab"]
         print("Preparing BackPaS inputs:", " ".join(prepare), flush=True)
         preparation_log = work / "preparation.log"
-        try:
-            prepared = subprocess.run(
-                prepare,
-                cwd=repo,
-                env=runner_env,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                text=True,
-                timeout=3600,
-            )
-        except subprocess.TimeoutExpired as exc:
-            preparation_log.write_text(
-                (exc.stdout or "") + "\nPREPARATION_TIMEOUT 3600s\n", encoding="utf-8"
-            )
-            write_status(status, job=args.job, state="failed", stage="preparation_timeout",
-                         return_code=124, log=str(preparation_log))
-            raise SystemExit("BackPaS preparation exceeded 3600 seconds")
-        preparation_log.write_text(prepared.stdout or "", encoding="utf-8")
-        print(prepared.stdout or "", end="", flush=True)
-        if prepared.returncode != 0:
+        with preparation_log.open("w", encoding="utf-8") as log:
+            with subprocess.Popen(prepare, cwd=repo, env=runner_env,
+                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                  text=True, bufsize=1) as process:
+                for line in process.stdout:
+                    log.write(line)
+                    log.flush()
+                    print(line, end="", flush=True)
+                returncode = process.wait()
+        if returncode != 0:
             write_status(status, job=args.job, state="failed", stage="preparation",
-                         return_code=prepared.returncode,
+                         return_code=returncode,
                          log=str(preparation_log))
-            return prepared.returncode
+            return returncode
 
     command = [sys.executable, "-m", "backbone_pbo.cli", "train-backpas", str(dataset),
                "--work-dir", str(work), "--epochs", str(epochs), "--seed", str(job["seed"]),
