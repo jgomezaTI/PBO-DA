@@ -51,9 +51,16 @@ def ensure_upstreams(repo: Path) -> None:
     for name, url, commit in upstreams:
         destination = external / name
         if not (destination / ".git").is_dir():
-            subprocess.run(["git", "clone", url, str(destination)], cwd=repo, check=True)
-        subprocess.run(["git", "-C", str(destination), "fetch", "--quiet", "origin", commit], check=True)
-        subprocess.run(["git", "-C", str(destination), "checkout", "--quiet", "--detach", commit], check=True)
+            print(f"UPSTREAM_CLONE_START {name}", flush=True)
+            subprocess.run(["git", "clone", "--filter=blob:none", url, str(destination)],
+                           cwd=repo, check=True, timeout=600)
+            print(f"UPSTREAM_CLONE_DONE {name}", flush=True)
+        print(f"UPSTREAM_FETCH_START {name} {commit}", flush=True)
+        subprocess.run(["git", "-C", str(destination), "fetch", "--quiet", "origin", commit],
+                       check=True, timeout=600)
+        subprocess.run(["git", "-C", str(destination), "checkout", "--quiet", "--detach", commit],
+                       check=True, timeout=120)
+        print(f"UPSTREAM_READY {name} {commit}", flush=True)
 
 
 def main() -> int:
@@ -189,11 +196,10 @@ def main() -> int:
             f"validation={validation_count}; expected train=800, validation=100"
         )
 
-    ensure_upstreams(repo)
-
     # BackPaS needs graph caches and a fixed partitions.pkl under each job's
     # work directory. Build them on demand once for newly materialized data.
-    write_status(status, job=args.job, state="preparing")
+    write_status(status, job=args.job, state="preparing", stage="upstreams")
+    ensure_upstreams(repo)
     runner_env = {
         **os.environ,
         "PYTHONUNBUFFERED": "1",
@@ -203,18 +209,28 @@ def main() -> int:
     }
     graph_cache = dataset / "ml_dataset_literals"
     if not (work / "partitions.pkl").exists() or not graph_cache.is_dir():
+        write_status(status, job=args.job, state="preparing", stage="backpas_inputs")
         prepare = [sys.executable, "-m", "backbone_pbo.cli", "prepare-backpas", str(dataset),
                    "--work-dir", str(work), "--runtime", "colab"]
         print("Preparing BackPaS inputs:", " ".join(prepare), flush=True)
         preparation_log = work / "preparation.log"
-        prepared = subprocess.run(
-            prepare,
-            cwd=repo,
-            env=runner_env,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
-        )
+        try:
+            prepared = subprocess.run(
+                prepare,
+                cwd=repo,
+                env=runner_env,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                timeout=3600,
+            )
+        except subprocess.TimeoutExpired as exc:
+            preparation_log.write_text(
+                (exc.stdout or "") + "\nPREPARATION_TIMEOUT 3600s\n", encoding="utf-8"
+            )
+            write_status(status, job=args.job, state="failed", stage="preparation_timeout",
+                         return_code=124, log=str(preparation_log))
+            raise SystemExit("BackPaS preparation exceeded 3600 seconds")
         preparation_log.write_text(prepared.stdout or "", encoding="utf-8")
         print(prepared.stdout or "", end="", flush=True)
         if prepared.returncode != 0:
@@ -229,12 +245,22 @@ def main() -> int:
                "--batch-accumulation-size", str(defaults.get("batch_accumulation_size", 32)),
                "--runtime", "colab"]
     if not args.cpu and defaults.get("cuda", True):
+        gpu_check = subprocess.run(
+            [sys.executable, "-c", "import torch; assert torch.cuda.is_available(); print(torch.cuda.get_device_name(0))"],
+            cwd=repo, env=runner_env, capture_output=True, text=True, check=False,
+        )
+        if gpu_check.returncode != 0:
+            write_status(status, job=args.job, state="failed", stage="cuda_preflight",
+                         return_code=gpu_check.returncode, stderr=gpu_check.stderr)
+            raise SystemExit("CUDA preflight failed; training was not started")
+        print(f"CUDA_TRAINING_DEVICE {gpu_check.stdout.strip()}", flush=True)
         command.append("--cuda")
     has_checkpoint = (work / "last-model.pth").exists() or (work / "ml_training/graph_with_literals_8_GTR/last_model.pth").exists()
     if args.resume or has_checkpoint:
         command.append("--resume")
-    print(" ".join(command))
-    write_status(status, job=args.job, state="training", stage="training", command=command)
+    print("TRAINING_STARTED", " ".join(command), flush=True)
+    write_status(status, job=args.job, state="training", stage="training",
+                 training_started_at=datetime.now(timezone.utc).isoformat(), command=command)
     result = subprocess.run(command, cwd=repo, env=runner_env)
     write_status(status, job=args.job, state="completed" if result.returncode == 0 else "failed",
                  return_code=result.returncode)
