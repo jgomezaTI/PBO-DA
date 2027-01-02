@@ -121,12 +121,17 @@ def main() -> int:
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
             if manifest.get("stages") != job["combination"] or int(manifest.get("generated", 0)) <= 0:
                 raise SystemExit(f"Existing combined dataset recipe does not match this job: {dataset}")
+            if job["combination"] == ["selective-polarity", "constraint"] and manifest.get("generator_version") != 2:
+                raise SystemExit(
+                    f"Unverified legacy selective-constraint dataset: {dataset}. "
+                    "Regenerate with generator_version=2 before training."
+                )
             print(f"Reusing validated combined dataset: {dataset}", flush=True)
         else:
             source = (repo / job["source_dataset"]).resolve()
             generator = [sys.executable, "scripts/materialize_combined.py", str(source), str(dataset),
                          "--kinds", ",".join(job["combination"]), "--seed", str(job["seed"]),
-                         "--replicas", "1", "--attempts", "20"]
+                         "--replicas", "1", "--attempts", "20", "--problem", job["problem"]]
             print("Generating combined dataset:", " ".join(generator), flush=True)
             generation_log = work / "generation.log"
             generated = subprocess.run(

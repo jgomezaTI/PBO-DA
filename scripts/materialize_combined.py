@@ -18,10 +18,17 @@ def main() -> int:
     p.add_argument("source",type=Path); p.add_argument("output",type=Path)
     p.add_argument("--kinds",required=True,help="comma-separated kinds in application order")
     p.add_argument("--seed",type=int,default=0); p.add_argument("--replicas",type=int,default=1); p.add_argument("--attempts",type=int,default=20)
+    p.add_argument("--problem", choices=("CA", "MIS", "MVC"))
     a=p.parse_args(); source=a.source.resolve(); output=a.output.resolve()
     if output.exists(): raise SystemExit(f"Refusing to overwrite existing output: {output}")
     kinds=[x.strip() for x in a.kinds.split(',') if x.strip()]
     if not kinds: raise SystemExit('At least one augmentation kind is required')
+    if kinds == ["selective-polarity", "constraint"]:
+        if not a.problem or a.replicas != 1:
+            raise SystemExit("Selective constraint requires --problem and one replica")
+        from scripts.materialize_selective_constraint import materialize
+        materialize(source, output, problem=a.problem, seed=a.seed, attempts=a.attempts)
+        return 0
     # Keep intermediate stages in Drive so a disconnected Colab runtime can
     # resume from the last completed instance/stage instead of restarting.
     work_root = output.with_name(f'.{output.name}.partial')
@@ -30,11 +37,15 @@ def main() -> int:
     for i,kind in enumerate(kinds):
         nxt=work_root/f'stage-{i}'
         if (nxt/'partitions.json').is_file():
+            if kind == "selective-polarity":
+                recipe_path = nxt / "polarity-recipe.json"
+                if not recipe_path.is_file() or json.loads(recipe_path.read_text()).get("version") != 2:
+                    raise ValueError(f"Incompatible legacy polarity stage: {nxt}")
             current=nxt
             continue
         if kind=='selective-polarity':
             import sys
-            old=sys.argv; sys.argv=['materialize_polarity.py',str(current),str(nxt)]
+            old=sys.argv; sys.argv=['materialize_polarity.py',str(current),str(nxt),'--seed',str(a.seed)]
             try: polarity_main()
             finally: sys.argv=old
         else:

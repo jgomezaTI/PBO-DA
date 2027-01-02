@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
+import random
 import re
 import shutil
 from pathlib import Path
@@ -16,13 +18,28 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("source", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--seed", type=int, default=0)
     args = parser.parse_args()
     source = args.source.resolve()
     output = args.output.resolve()
-    partitions = json.loads((source / "partitions.json").read_text(encoding="utf-8"))["partitions"]
+    payload = json.loads((source / "partitions.json").read_text(encoding="utf-8"))
+    partitions = payload.get("partitions", payload)
     if output.exists():
         raise SystemExit(f"Refusing to overwrite existing output: {output}")
     partial = output.with_name(f".{output.name}.partial")
+    recipe = {
+        "version": 2, "seed": args.seed, "source": str(source),
+        "source_manifest_sha256": hashlib.sha256(
+            (source / "partitions.json").read_bytes()
+        ).hexdigest(),
+    }
+    recipe_path = partial / "polarity-recipe.json"
+    if partial.exists():
+        if not recipe_path.is_file() or json.loads(recipe_path.read_text()) != recipe:
+            raise ValueError(f"Incompatible polarity partial: {partial}")
+    else:
+        partial.mkdir(parents=True)
+        recipe_path.write_text(json.dumps(recipe, indent=2) + "\n", encoding="utf-8")
     (partial / "instance").mkdir(parents=True, exist_ok=True)
     (partial / "backbone").mkdir(parents=True, exist_ok=True)
     derived: list[str] = []
@@ -37,16 +54,23 @@ def main() -> int:
                 target_instance = partial / "instance" / target_name
                 target_backbone = partial / "backbone" / f"{target_name}.backbone"
                 if not (target_instance.is_file() and target_backbone.is_file()):
-                    target_instance.write_text(
-                        invert_lp(source_instance.read_text(encoding="ascii")),
-                        encoding="ascii",
-                    )
                     source_text = source_instance.read_text(encoding="ascii")
                     variables = set(re.findall(r"\b(?:v|x)\d+\b", source_text))
+                    ordered = sorted(variables)
+                    if len(ordered) < 2:
+                        raise ValueError(f"Insufficient variables: {name}")
+                    seed = int.from_bytes(hashlib.sha256(
+                        f"{args.seed}:{name}".encode()
+                    ).digest()[:8], "big")
+                    selected = set(random.Random(seed).sample(ordered, max(1, len(ordered) // 2)))
+                    target_instance.write_text(invert_lp(source_text, selected), encoding="ascii")
                     labels = loads_backbone(
                         source_backbone.read_text(encoding="ascii"), variables
                     )
-                    transformed = {key: flip_backbone_label(value) for key, value in labels.items()}
+                    transformed = {
+                        key: flip_backbone_label(value) if key in selected else value
+                        for key, value in labels.items()
+                    }
                     target_backbone.write_text(
                         dumps_backbone(transformed), encoding="ascii"
                     )
